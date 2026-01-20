@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<button onclick="loginAdmin()">管理者ログイン</button>
+<title>希望調査</title>
+<style>
+body { font-family: sans-serif; padding: 20px; }
+button { font-size: 16px; margin: 4px; }
+h3 { margin-top: 25px; }
+</style>
+</head>
+<body>
+
+<h2>研究室配属希望調査</h2>
+
+全学部GPA（必須）:
+<input id="id1" type="number" style="width:120px"><br><br>
+
+理学部GPA（任意）:
+<input id="id2" type="number" style="width:120px"><br><br>
+
+<h3>希望する分野</h3>
+<button onclick="voteQ1('素粒子理論')">素粒子理論</button>
+<button onclick="voteQ1('素粒子実験')">素粒子実験</button>
+<button onclick="voteQ1('物性理論')">物性理論</button>
+<button onclick="voteQ1('物性実験')">物性実験</button>
+<button onclick="voteQ1('宇宙地球理論')">宇宙地球理論</button>
+<button onclick="voteQ1('宇宙地球実験')">宇宙地球実験</button>
+
+<h3>希望する研究室</h3>
+<button onclick="voteQ2('素粒子理論(兼村、大野木、西岡)')">素粒子理論(兼村、大野木、西岡)</button>
+<button onclick="voteQ2('浅川研')">浅川研</button>
+<button onclick="voteQ2('黒木研')">黒木研</button>
+<button onclick="voteQ2('吉野研')">吉野研</button>
+<button onclick="voteQ2('凝縮系量子計算')">凝縮系量子計算</button>
+<button onclick="voteQ2('新見研')">新見研</button>
+<button onclick="voteQ2('工藤研')">工藤研</button>
+<button onclick="voteQ2('花咲研')">花咲研</button>
+<button onclick="voteQ2('松野研')">松野研</button>
+<button onclick="voteQ2('豊田研')">豊田研</button>
+<button onclick="voteQ2('木村研')">木村研</button>
+<button onclick="voteQ2('萩原研')">萩原研</button>
+<button onclick="voteQ2('南條研')">南條研</button>
+<button onclick="voteQ2('青木研')">青木研</button>
+<button onclick="voteQ2('川畑研')">川畑研</button>
+<button onclick="voteQ2('板橋研')">板橋研</button>
+<button onclick="voteQ2('民井研')">民井研</button>
+<button onclick="voteQ2('長峰研')">長峰研</button>
+<button onclick="voteQ2('松本研')">松本研</button>
+<button onclick="voteQ2('波多野研')">波多野研</button>
+<button onclick="voteQ2('寺田研')">寺田研</button>
+<button onclick="voteQ2('近藤研')">近藤研</button>
+<button onclick="voteQ2('住研')">住研</button>
+<button onclick="voteQ2('松尾研')">松尾研</button>
+<button onclick="voteQ2('土屋研')">土屋研</button>
+<button onclick="voteQ2('桂木研')">桂木研</button>
+
+<br><br>
+<button onclick="deleteMyData()" style="color:red;">自分のデータを削除</button>
+
+<hr>
+
+<button onclick="togglePairMode()" id="toggleBtn">理学部GPAを表示</button>
+
+<h2>集計結果</h2>
+<div id="result"></div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
+import { getDatabase, ref, set, onValue, remove, get } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-database.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyC7m_Bl7hBt0BTw7PocI-OXZxiODpHcugs",
+  authDomain: "voting-system-33a5f.firebaseapp.com",
+  databaseURL: "https://voting-system-33a5f-default-rtdb.firebaseio.com",
+  projectId: "voting-system-33a5f",
+  storageBucket: "voting-system-33a5f.firebasestorage.app",
+  messagingSenderId: "113833464536",
+  appId: "1:113833464536:web:45cc0896a8b2cba7e47dad"
+};
+
+const app = initializeApp(firebaseConfig);
+const db = getDatabase(app);
+const votesRef = ref(db, "votes");
+
+// ==============================
+// 管理者モード
+// ==============================
+const ADMIN_KEY = "airou115";  // ← 必ず変更して
+let isAdmin = false;
+
+window.loginAdmin = function() {
+  const k = prompt("管理者パスワードを入力:");
+  if (k === ADMIN_KEY) {
+    isAdmin = true;
+    alert("管理者モードON");
+    render(latestData);
+  } else {
+    alert("パスワードが違います");
+  }
+}
+
+// ==============================
+// ブラウザ固有ID
+// ==============================
+let userUUID = localStorage.getItem("userUUID");
+if (!userUUID) {
+  userUUID = crypto.randomUUID();
+  localStorage.setItem("userUUID", userUUID);
+}
+
+// ==============================
+// 表示モード
+// ==============================
+let pairMode = false;
+let latestData = {};
+
+window.togglePairMode = function() {
+  pairMode = !pairMode;
+  document.getElementById("toggleBtn").innerText =
+    pairMode ? "理学部GPAを非表示" : "理学部GPAを表示";
+  render(latestData);
+}
+
+// ==============================
+// データ更新
+// ==============================
+async function updateMyData(patch) {
+  const id1 = Number(document.getElementById("id1").value);
+  if (!id1) {
+    alert("全学部GPAは必須です");
+    return;
+  }
+
+  let id2raw = document.getElementById("id2").value;
+  let id2 = id2raw === "" ? 0 : Number(id2raw);
+
+  const myRef = ref(db, "votes/" + userUUID);
+  const snap = await get(myRef);
+  const old = snap.val() || {};
+
+  const newData = {
+    ...old,
+    ...patch,
+    id1: id1,
+    id2: id2
+  };
+
+  await set(myRef, newData);
+}
+
+window.voteQ1 = (c) => updateMyData({ q1: c });
+window.voteQ2 = (c) => updateMyData({ q2: c });
+
+// ==============================
+// 削除
+// ==============================
+window.deleteMyData = async function() {
+  if (!confirm("本当に削除しますか？")) return;
+  await remove(ref(db, "votes/" + userUUID));
+}
+
+window.deleteUser = async function(uuid) {
+  if (!isAdmin) return;
+  if (!confirm("この人のデータを削除しますか？")) return;
+  await remove(ref(db, "votes/" + uuid));
+}
+
+// ==============================
+// 描画
+// ==============================
+function render(data) {
+  const groupedQ1 = {
+    "素粒子理論": [], "素粒子実験": [], "物性理論": [],
+    "物性実験": [], "宇宙地球理論": [], "宇宙地球実験": []
+  };
+
+  const groupedQ2 = {
+    "素粒子理論(兼村、大野木、西岡)": [], "浅川研": [], "黒木研": [], "吉野研": [],
+    "凝縮系量子計算": [], "新見研": [], "工藤研": [], "花咲研": [], "松野研": [],
+    "豊田研": [], "木村研": [], "萩原研": [], "南條研": [], "青木研": [],
+    "川畑研": [], "板橋研": [], "民井研": [], "長峰研": [], "松本研": [],
+    "波多野研": [], "寺田研": [], "近藤研": [], "住研": [], "松尾研": [],
+    "土屋研": [], "桂木研": []
+  };
+
+  for (const uuid in data) {
+    const row = data[uuid];
+    if (row.q1 && groupedQ1[row.q1]) groupedQ1[row.q1].push({ ...row, uuid });
+    if (row.q2 && groupedQ2[row.q2]) groupedQ2[row.q2].push({ ...row, uuid });
+  }
+
+  const sorter = (a, b) => b.id1 - a.id1;
+  for (const k in groupedQ1) groupedQ1[k].sort(sorter);
+  for (const k in groupedQ2) groupedQ2[k].sort(sorter);
+
+  function formatList(list) {
+    if (list.length === 0) return "なし";
+
+    return list.map(r => {
+      let text = !pairMode ? `${r.id1}` : `(${r.id1}, ${r.id2})`;
+
+      if (r.uuid === userUUID) {
+        text = `<span style="color:red;font-weight:bold;">${text}</span>`;
+      }
+
+      if (isAdmin) {
+        text += ` <button onclick="deleteUser('${r.uuid}')">削除</button>`;
+      }
+
+      return text;
+    }).join(", ");
+  }
+
+  let html = "";
+
+  html += "<h3>希望分野</h3>";
+  for (const c in groupedQ1) {
+    html += `<b>${c}</b>: ${formatList(groupedQ1[c])}<br>`;
+  }
+
+  html += "<h3>希望研究室</h3>";
+  for (const c in groupedQ2) {
+    html += `<b>${c}</b>: ${formatList(groupedQ2[c])}<br>`;
+  }
+
+  document.getElementById("result").innerHTML = html;
+}
+
+// ==============================
+// Firebase監視
+// ==============================
+onValue(votesRef, (snapshot) => {
+  latestData = snapshot.val() || {};
+  render(latestData);
+});
+</script>
+
+</body>
+</html>
